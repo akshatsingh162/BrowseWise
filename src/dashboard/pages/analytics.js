@@ -57,6 +57,22 @@ function comparisonCard(comparison, previousMs, periodName) {
   });
 }
 
+const HOUR_MS = 3_600_000;
+
+/**
+ * An hour of the day normally holds at most 60 minutes. On the day the clocks go back, the
+ * hour that happens twice is shown as one bar and can hold up to 120, so the text says so
+ * instead of making a claim that would be wrong that day.
+ *
+ * @param {number[]} hourlyMs active milliseconds for each of the 24 hours
+ */
+export function hourlyDescription(hourlyMs) {
+  const base = 'Active minutes in each hour of the day.';
+  return hourlyMs.some((ms) => ms > HOUR_MS)
+    ? `${base} The clocks changed on this day, so one hour happened twice and is shown as a single bar.`
+    : `${base} An hour holds at most 60 minutes.`;
+}
+
 /**
  * Mounts the Analytics page: daily, weekly, and monthly views with charts.
  *
@@ -134,7 +150,7 @@ export function mountAnalyticsPage(
     const busiest = data.busiestHour;
     const hourly = chartCard({
       title: 'Activity by hour',
-      description: 'Active minutes in each hour of the day. An hour holds at most 60 minutes.',
+      description: hourlyDescription(data.hourlyMs),
       spec: hourlyChartConfig({ hourlyMs: data.hourlyMs, ...chartDeps() }),
       createChart,
       height: 260,
