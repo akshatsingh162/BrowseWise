@@ -315,8 +315,40 @@ describe('maintenance in the worker', () => {
     expect(usageKeys(await stored(chrome))).toEqual([`usage:${old}`]);
 
     // ...but the settings change does.
-    listeners.storageChanged({ settings: { newValue: {} } }, 'local');
+    listeners.storageChanged(
+      {
+        settings: {
+          oldValue: { ...DEFAULT_SETTINGS, retentionDays: 365 },
+          newValue: { ...DEFAULT_SETTINGS, retentionDays: 30 },
+        },
+      },
+      'local',
+    );
     await vi.waitFor(async () => expect(usageKeys(await stored(chrome))).toEqual([]));
+  });
+
+  it('leaves the history alone when a setting other than the retention changes', async () => {
+    const old = shiftDateKey(todayKey(), -100);
+    const { chrome, listeners } = await loadWorker({
+      settings: { ...DEFAULT_SETTINGS, retentionDays: 30 },
+      [`usage:${old}`]: day(old),
+      maintenance: { lastRunDate: todayKey() }, // the daily run has already happened today
+    });
+
+    await chrome.storage.local.set({
+      settings: { ...DEFAULT_SETTINGS, retentionDays: 30, idleThresholdSeconds: 300 },
+    });
+    listeners.storageChanged(
+      {
+        settings: {
+          oldValue: { ...DEFAULT_SETTINGS, retentionDays: 30 },
+          newValue: { ...DEFAULT_SETTINGS, retentionDays: 30, idleThresholdSeconds: 300 },
+        },
+      },
+      'local',
+    );
+    await delay(80);
+    expect(usageKeys(await stored(chrome))).toEqual([`usage:${old}`]); // not pruned
   });
 
   it('never stops tracking when housekeeping fails', async () => {

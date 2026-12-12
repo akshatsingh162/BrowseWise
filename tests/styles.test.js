@@ -131,9 +131,68 @@ describe('design tokens', () => {
   });
 });
 
+describe('text stays readable while it moves', () => {
+  /** Lowest opacity a keyframes block ever sets, ignoring comments. */
+  const lowestOpacity = (name) => {
+    const withoutComments = css.ambient.replace(/\/\*[\s\S]*?\*\//g, '');
+    const block =
+      new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`).exec(withoutComments)?.[1] ?? '';
+    const values = [...block.matchAll(/opacity:\s*([\d.]+)/g)].map((match) => Number(match[1]));
+    return Math.min(...values);
+  };
+
+  // A resting position part-way through a scroll effect is a real state (the user stops
+  // scrolling), so the text in it must still meet the contrast requirement. Axe found a
+  // header at 25% opacity failing it; 0.72 keeps the muted text colour above 4.5:1.
+  it.each(['bw-rise', 'bw-header-exit'])('%s never fades below 0.7', (name) => {
+    expect(lowestOpacity(name)).toBeGreaterThanOrEqual(0.7);
+  });
+
+  it('still fades fully in and out for the short, time-based effects that never rest', () => {
+    // These play once and finish, so they cannot leave text half-faded.
+    expect(lowestOpacity('bw-enter')).toBe(0);
+    expect(lowestOpacity('bw-dock-in')).toBe(0);
+  });
+});
+
+describe('danger button contrast', () => {
+  // The state-contrast sweep measured the danger button at 3.74:1 on hover (text #f87171 over its own
+  // red tint, on a lightened glass card). The text now has its own lighter token.
+  const hex = (name) => {
+    const value = new RegExp(`${name}:\\s*#([0-9a-f]{6})`, 'i').exec(css.tokens)?.[1] ?? '';
+    return [0, 2, 4].map((i) => parseInt(value.slice(i, i + 2), 16));
+  };
+  const luminance = ([r, g, b]) => {
+    const f = (v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const ratio = (a, b) => {
+    const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (high + 0.05) / (low + 0.05);
+  };
+
+  it('uses the lighter danger text token', () => {
+    const block = /(?:^|\n)\.bw-btn-danger \{([^}]*)\}/.exec(css.components)?.[1] ?? '';
+    expect(block).toContain('color: var(--bw-danger-text)');
+  });
+
+  it('keeps that text above 4.5:1 on the hover tint over a lightened card', () => {
+    const text = hex('--bw-danger-text');
+    const red = hex('--bw-danger');
+    const card = [44, 44, 52]; // about as light as the glass behind a button gets in the app
+    const tint = red.map((channel, i) => channel * 0.22 + card[i] * 0.78);
+    expect(ratio(text, tint)).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(red, tint)).toBeLessThan(4.5); // the old colour would fail, so the token is needed
+  });
+});
+
 describe('navigation dock', () => {
+  // The selector must start the rule (at the beginning of a line), so ".dk-item" does not
+  // match a later rule such as ".dk[data-hidden='true'] .dk-item".
   const rule = (selector) =>
-    new RegExp(`${selector.replace(/[.]/g, '\\.')} \\{[^}]*\\}`).exec(css.dashboard)?.[0] ?? '';
+    new RegExp(`(?:^|\\n)(${selector.replace(/[.]/g, '\\.')} \\{[^}]*\\})`).exec(
+      css.dashboard,
+    )?.[1] ?? '';
 
   it('has no bar: the wrapper and the row draw nothing, only the buttons do', () => {
     for (const selector of ['.dk-wrap', '.dk']) {
@@ -163,6 +222,16 @@ describe('navigation dock', () => {
     expect(alpha).toBeGreaterThanOrEqual(0.65);
   });
 
+  it('keeps a focused control clear of the dock and the corner buttons (Focus Not Obscured)', () => {
+    // The keyboard-sweep found a field scrolled to the window edge, directly under a dock button.
+    // The dock is 46px tall and sits 20px from the bottom; the corner buttons end 52px from the top.
+    const block =
+      /(?:^|\n)html \{([^}]*)\}/.exec(css.dashboard.replace(/\/\*[\s\S]*?\*\//g, ''))?.[1] ?? '';
+    const px = (property) => Number(new RegExp(`${property}:\\s*(\\d+)px`).exec(block)?.[1] ?? 0);
+    expect(px('scroll-padding-bottom')).toBeGreaterThanOrEqual(20 + 46 + 16);
+    expect(px('scroll-padding-top')).toBeGreaterThanOrEqual(52 + 16);
+  });
+
   it('does not let its entrance animation keep holding a value (that stopped the blur working)', () => {
     // Comments explain the rule and may use these very words, so they are not part of the check.
     const withoutComments = css.ambient.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -170,6 +239,18 @@ describe('navigation dock', () => {
     expect(entrance).toContain('bw-dock-in');
     expect(entrance).toMatch(/backwards\s*;/);
     expect(entrance).not.toMatch(/\bboth\b|forwards/);
+  });
+
+  it('stays inside the window when hidden, and its invisible buttons do not catch clicks', () => {
+    const hiddenRule = /\.dk\[data-hidden='true'\] \{[^}]*\}/.exec(css.dashboard)?.[0] ?? '';
+    // Fully off-screen links made accessibility checkers read the dock's #links as skip links.
+    expect(hiddenRule).not.toMatch(/100%/);
+    const shift = Number(/translateY\((\d+)px\)/.exec(hiddenRule)?.[1]);
+    expect(shift).toBeGreaterThan(0);
+    expect(shift).toBeLessThan(60);
+    expect(css.dashboard).toMatch(
+      /\.dk\[data-hidden='true'\] \.dk-item \{[^}]*pointer-events: none/,
+    );
   });
 
   it('keeps the dock reachable with the keyboard when it is hidden', () => {

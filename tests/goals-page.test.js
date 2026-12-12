@@ -475,3 +475,97 @@ describe('goals page: live updates', () => {
     expect(unsubscribe).toHaveBeenCalled();
   });
 });
+
+describe('goals page: keyboard focus after a removal', () => {
+  const GOAL = 90 * MIN;
+  const withSites = (sites, dailyGoalMs = GOAL) =>
+    data({ goals: { dailyGoalMs, siteLimits: sites } });
+
+  /** A page whose data really changes when something is removed. */
+  function mountLive(initial) {
+    let current = initial;
+    const set = (next) => {
+      current = next;
+    };
+    const { deps } = mount(initial, {
+      loadGoalsData: vi.fn(async () => current),
+      setDailyGoal: vi.fn(async (value) => {
+        set(withSites(current.goals.siteLimits, value));
+      }),
+      setSiteLimit: vi.fn(async (domain) => {
+        const rest = Object.fromEntries(
+          Object.entries(current.goals.siteLimits).filter(([key]) => key !== domain),
+        );
+        set(withSites(rest, current.goals.dailyGoalMs));
+      }),
+      clearAllGoals: vi.fn(async () => set(withSites({}, null))),
+    });
+    return deps;
+  }
+
+  const removeButton = (label) =>
+    [...container.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === label);
+  const focusLabel = () => document.activeElement?.getAttribute('aria-label');
+
+  it('moves focus to the Remove button now in the same place', async () => {
+    mountLive(withSites({ 'a.com': 30 * MIN, 'b.com': 40 * MIN, 'c.com': 50 * MIN }));
+    await ready();
+    removeButton('Remove limit for b.com').focus();
+    removeButton('Remove limit for b.com').click();
+    await vi.waitFor(() => expect(removeButton('Remove limit for b.com')).toBeUndefined());
+    await vi.waitFor(() => expect(focusLabel()).toBe('Remove limit for c.com'));
+  });
+
+  it('falls back to the last Remove button when the removed one was last', async () => {
+    mountLive(withSites({ 'a.com': 30 * MIN, 'b.com': 40 * MIN }, null));
+    await ready();
+    removeButton('Remove limit for b.com').focus();
+    removeButton('Remove limit for b.com').click();
+    await vi.waitFor(() => expect(focusLabel()).toBe('Remove limit for a.com'));
+  });
+
+  it('lands on the list heading when nothing is left to remove', async () => {
+    mountLive(withSites({ 'a.com': 30 * MIN }, null));
+    await ready();
+    removeButton('Remove limit for a.com').focus();
+    removeButton('Remove limit for a.com').click();
+    await vi.waitFor(() => expect(container.querySelector('.db-limit')).toBeNull());
+    await vi.waitFor(() =>
+      expect(document.activeElement?.textContent).toBe('Today\u2019s progress'),
+    );
+    expect(document.activeElement.tagName).toBe('H2');
+  });
+
+  it('keeps focus on the right button after the daily goal is removed', async () => {
+    mountLive(withSites({ 'a.com': 30 * MIN }));
+    await ready();
+    removeButton('Remove daily goal').focus();
+    removeButton('Remove daily goal').click();
+    await vi.waitFor(() => expect(removeButton('Remove daily goal')).toBeUndefined());
+    await vi.waitFor(() => expect(focusLabel()).toBe('Remove limit for a.com'));
+  });
+
+  it('does not steal focus when the keyboard was somewhere else', async () => {
+    mountLive(withSites({ 'a.com': 30 * MIN, 'b.com': 40 * MIN }));
+    await ready();
+    byId('goal-hours').focus();
+    removeButton('Remove limit for a.com').click(); // a click does not move focus in jsdom
+    await vi.waitFor(() => expect(removeButton('Remove limit for a.com')).toBeUndefined());
+    expect(document.activeElement).toBe(byId('goal-hours'));
+  });
+
+  it('does not leave focus on the disabled reset button after Remove all', async () => {
+    mountLive(withSites({ 'a.com': 30 * MIN }));
+    await ready();
+    const reset = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Remove all goals and limits',
+    );
+    reset.focus();
+    reset.click();
+    await vi.waitFor(() => expect(reset.disabled).toBe(true));
+    // A disabled button cannot hold focus in a real browser (jsdom keeps it), so the page must
+    // have moved focus to a stable place by then.
+    await vi.waitFor(() => expect(document.activeElement).not.toBe(reset));
+    expect(document.activeElement.textContent).toBe('Today\u2019s progress');
+  });
+});

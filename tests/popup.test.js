@@ -116,6 +116,105 @@ describe('renderPopup', () => {
   });
 });
 
+describe('popup accessibility structure', () => {
+  const states = () => [
+    ['loading', { status: 'loading' }],
+    ['error', { status: 'error', message: 'Boom' }],
+    ['empty', { status: 'ready', overview: overviewOf({}) }],
+    ['with sites', { status: 'ready', overview: overviewOf({ 'a.com': 5 * MIN }) }],
+  ];
+
+  it.each(states())('has exactly one main area with a name, in the %s state', (_name, state) => {
+    renderPopup(root, state, handlers());
+    const mains = root.querySelectorAll('main');
+    expect(mains).toHaveLength(1);
+    expect(mains[0].getAttribute('aria-label')).toBe('Today’s browsing');
+    expect(mains[0].classList.contains('pp-body')).toBe(true);
+  });
+
+  it.each(states())(
+    'has one level-one heading with the product name, in the %s state',
+    (_name, state) => {
+      renderPopup(root, state, handlers());
+      const headings = root.querySelectorAll('h1');
+      expect(headings).toHaveLength(1);
+      expect(headings[0].textContent).toBe('BrowseWise');
+    },
+  );
+
+  it('has a header and a footer around the main area', () => {
+    renderPopup(root, { status: 'ready', overview: overviewOf({}) }, handlers());
+    const tags = [...root.children].map((node) => node.tagName.toLowerCase());
+    expect(tags[0]).toBe('header');
+    expect(tags.at(-1)).toBe('footer');
+    expect(tags).toContain('main');
+  });
+
+  it('announces loading to screen readers as text, and marks the area busy', () => {
+    renderPopup(root, { status: 'loading' }, handlers());
+    const main = root.querySelector('main');
+    expect(main.getAttribute('aria-busy')).toBe('true');
+    expect(main.querySelector('[role="status"]').textContent).toBe('Loading today’s usage');
+  });
+
+  it('does not mark loaded content busy', () => {
+    renderPopup(root, { status: 'ready', overview: overviewOf({ 'a.com': MIN }) }, handlers());
+    expect(root.querySelector('main').getAttribute('aria-busy')).toBeNull();
+  });
+});
+
+describe('popup list scrolling and the keyboard', () => {
+  let heights;
+  beforeEach(() => {
+    heights = { scroll: 900, client: 400 };
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => heights.scroll);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => heights.client);
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+      return 1;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('gives a list that scrolls a Tab stop, so keyboard users can reach the rest of it', () => {
+    renderPopup(root, { status: 'ready', overview: overviewOf({ 'a.com': 5 * MIN }) }, handlers());
+    expect(root.querySelector('main').getAttribute('tabindex')).toBe('0');
+  });
+
+  it('adds no Tab stop when everything fits', () => {
+    heights = { scroll: 300, client: 400 };
+    renderPopup(root, { status: 'ready', overview: overviewOf({ 'a.com': 5 * MIN }) }, handlers());
+    expect(root.querySelector('main').hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('ignores a rounding difference of a single pixel', () => {
+    heights = { scroll: 401, client: 400 };
+    renderPopup(root, { status: 'ready', overview: overviewOf({}) }, handlers());
+    expect(root.querySelector('main').hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('measures again after each redraw', () => {
+    renderPopup(root, { status: 'ready', overview: overviewOf({ 'a.com': 5 * MIN }) }, handlers());
+    expect(root.querySelector('main').getAttribute('tabindex')).toBe('0');
+    heights = { scroll: 200, client: 400 };
+    renderPopup(root, { status: 'ready', overview: overviewOf({}) }, handlers());
+    expect(root.querySelector('main').hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('does nothing to a main area that has been removed by the time it is measured', () => {
+    let pending;
+    globalThis.requestAnimationFrame.mockImplementation((callback) => {
+      pending = callback;
+      return 1;
+    });
+    renderPopup(root, { status: 'ready', overview: overviewOf({}) }, handlers());
+    const main = root.querySelector('main');
+    root.replaceChildren();
+    expect(() => pending(0)).not.toThrow();
+    expect(main.hasAttribute('tabindex')).toBe(false);
+  });
+});
+
 describe('the focus timer slot', () => {
   const slot = () => {
     const element = document.createElement('section');
