@@ -78,14 +78,25 @@ export async function listFocusDateKeys() {
 }
 
 /** Deletes focus days older than the cutoff, and the goal results for those days. */
-export function pruneFocusDaysBefore(cutoffDateKey) {
+export function pruneFocusDaysBefore(cutoffDateKey, { limit = Infinity } = {}) {
   return withStorageLock(async () => {
     const everything = await chrome.storage.local.get(null);
-    const oldKeys = Object.keys(everything).filter(
-      (key) =>
-        key.startsWith(STORAGE_KEYS.FOCUS_DAY_PREFIX) &&
-        key.slice(STORAGE_KEYS.FOCUS_DAY_PREFIX.length) < cutoffDateKey,
-    );
+    const oldKeys = Object.keys(everything)
+      .filter(
+        (key) =>
+          key.startsWith(STORAGE_KEYS.FOCUS_DAY_PREFIX) &&
+          key.slice(STORAGE_KEYS.FOCUS_DAY_PREFIX.length) < cutoffDateKey,
+      )
+      .sort()
+      .slice(0, limit);
+    // Goal results are only trimmed up to the oldest focus day that is kept, so a capped run
+    // never removes the result for a day whose focus record is still there.
+    const stillOld = Object.keys(everything)
+      .filter((key) => key.startsWith(STORAGE_KEYS.FOCUS_DAY_PREFIX))
+      .map((key) => key.slice(STORAGE_KEYS.FOCUS_DAY_PREFIX.length))
+      .filter((date) => date < cutoffDateKey && !oldKeys.includes(focusDayKey(date)))
+      .sort();
+    const resultsCutoff = stillOld.length > 0 && limit !== Infinity ? stillOld[0] : cutoffDateKey;
     if (oldKeys.length > 0) await chrome.storage.local.remove(oldKeys);
 
     // Goal results older than the cutoff go too; earned badges and best streaks stay.
@@ -93,7 +104,7 @@ export function pruneFocusDaysBefore(cutoffDateKey) {
     const keptDays = {};
     let trimmed = false;
     for (const [date, result] of Object.entries(achievements.days)) {
-      if (date < cutoffDateKey) trimmed = true;
+      if (date < resultsCutoff) trimmed = true;
       else
         Object.defineProperty(keptDays, date, {
           value: result,

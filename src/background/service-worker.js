@@ -5,11 +5,12 @@ import { NOTIFICATION_PREFIX } from '../shared/notifier.js';
 import { runMigrations } from '../shared/storage/migrations.js';
 import { STORAGE_KEYS } from '../shared/storage/schema.js';
 import { getSettings } from '../shared/storage/settings-repo.js';
-import { errorMessage, reportFailure } from './errors.js';
+import { reportFailure } from './errors.js';
 import { checkLimits } from './limits-monitor.js';
 import { FOCUS_ALARM, focusTick, restoreFocusAlarm, runFocusCommand } from './focus.js';
 import { FOCUS_ACTIONS } from '../shared/focus-client.js';
 import { runMaintenance } from './maintenance.js';
+import { createTaskQueue } from './task-queue.js';
 import { syncTracking } from './sync.js';
 
 /**
@@ -29,33 +30,11 @@ const HEARTBEAT_ALARM = 'browsewise-heartbeat';
 // Chrome does not honour periods below 0.5 minutes (30 seconds).
 const HEARTBEAT_PERIOD_MINUTES = 0.5;
 
-let queue = Promise.resolve();
-
-/** Runs tasks strictly in arrival order. A failing task never blocks later ones. */
-function enqueue(label, task) {
-  queue = queue.then(task).catch((error) => reportFailure(label, error));
-  return queue;
-}
-
 /**
- * Like enqueue, but for tasks whose outcome the caller needs (a message that must be
- * answered). The task still runs in arrival order, between tracking tasks. The returned
- * promise never rejects: it resolves to `{ ok: true }` or `{ ok: false, error }`.
+ * Everything runs through one queue: strictly in arrival order, a failing task never blocks
+ * later ones, and a task that never finishes is given up on after a time limit.
  */
-function enqueueWithResult(label, task) {
-  const result = queue.then(async () => {
-    try {
-      const value = await task();
-      return value === undefined ? { ok: true } : { ok: true, value };
-    } catch (error) {
-      // A refused request (for example skipping a focus session) is a normal answer, not a fault.
-      if (!error?.expected) reportFailure(label, error);
-      return { ok: false, error: errorMessage(error) };
-    }
-  });
-  queue = result.then(() => {});
-  return result;
-}
+const { enqueue, enqueueWithResult } = createTaskQueue({ onFailure: reportFailure });
 
 /**
  * Records tracking, then checks goals and limits, then does housekeeping. The last two
@@ -63,13 +42,18 @@ function enqueueWithResult(label, task) {
  * nothing is lost.
  */
 async function trackAndCheckLimits(request) {
-  await syncTracking(request);
+  const { abandoned } = await syncTracking(request);
+  // A task the queue has given up on does nothing more: its timestamp is stale, and the
+  // tasks that ran meanwhile have already done this work.
+  if (abandoned || request.signal?.aborted) return;
   try {
     await checkLimits({ now: request.now });
   } catch (error) {
     reportFailure('limit check', error);
   }
+  if (request.signal?.aborted) return;
   await maintain({ now: request.now });
+  if (request.signal?.aborted) return;
   await tickFocus({ now: request.now });
 }
 
@@ -93,7 +77,7 @@ async function maintain(options) {
 
 function track(label, options = {}) {
   const now = Date.now();
-  return enqueue(label, () => trackAndCheckLimits({ now, ...options }));
+  return enqueue(label, (signal) => trackAndCheckLimits({ now, ...options, signal }));
 }
 
 /** Idle detection uses a global interval; make sure it matches the user's setting. */
@@ -128,20 +112,20 @@ async function prepare() {
 
 chrome.runtime.onInstalled.addListener((details) => {
   const now = Date.now();
-  enqueue(`onInstalled:${details.reason}`, async () => {
+  enqueue(`onInstalled:${details.reason}`, async (signal) => {
     await runMigrations();
     await prepare();
-    await syncTracking({ now });
+    await syncTracking({ now, signal });
   });
 });
 
 chrome.runtime.onStartup.addListener(() => {
   const now = Date.now();
-  enqueue('onStartup', async () => {
+  enqueue('onStartup', async (signal) => {
     await runMigrations();
     await prepare();
     // Chrome was closed until just now, so nothing is credited for the gap.
-    await syncTracking({ now, resetCheckpoint: true });
+    await syncTracking({ now, resetCheckpoint: true, signal });
   });
 });
 
@@ -189,11 +173,15 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== 'local' || !changes[STORAGE_KEYS.SETTINGS]) return;
   const now = Date.now();
-  enqueue('settings changed', async () => {
+  const { oldValue, newValue } = changes[STORAGE_KEYS.SETTINGS];
+  const retentionChanged = oldValue?.retentionDays !== newValue?.retentionDays;
+  enqueue('settings changed', async (signal) => {
     await applyIdleThreshold();
-    await syncTracking({ now });
-    // A shorter retention should take effect now, not at the next daily run.
-    await maintain({ now, force: true });
+    await syncTracking({ now, signal });
+    // A shorter retention should take effect now, not at the next daily run. Only a change
+    // to the retention itself does this, because that is the one the user confirmed (with
+    // the exact number of days it deletes). Any other setting leaves the history alone.
+    if (retentionChanged) await maintain({ now, force: true });
   });
 });
 
@@ -222,7 +210,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message?.type === MESSAGE_TYPES.GET_LIVE_SNAPSHOT) {
     const now = Date.now();
-    void enqueue('live snapshot', () => trackAndCheckLimits({ now })).then(() => {
+    void enqueue('live snapshot', (signal) => trackAndCheckLimits({ now, signal })).then(() => {
       sendResponse({ ok: true });
     });
     return true; // keep the message channel open for the async response

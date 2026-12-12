@@ -1,5 +1,6 @@
 import { describeClock, formatClock, isDue, timerActions, timerView } from '../shared/focus.js';
 import { el } from '../ui/dom.js';
+import { createFocusKeeper } from '../ui/focus-keeper.js';
 import { icon } from '../ui/icons.js';
 
 const TICK_MS = 500;
@@ -41,23 +42,27 @@ export function createFocusWidget({ loadSnapshot, sendFocusCommand, subscribe, n
     error,
   ]);
 
+  const focusKeeper = createFocusKeeper(actions);
+
   function renderActions() {
-    actions.replaceChildren(
-      ...timerActions(state).map((item, index) =>
-        el(
-          'button',
-          {
-            type: 'button',
-            // The main action has a word; the others are icons with a name for assistive technology.
-            class: index === 0 ? 'bw-btn bw-btn-primary pp-focus-primary' : 'bw-icon-btn',
-            title: item.label,
-            'aria-label': index === 0 ? null : item.label,
-            disabled: !loaded || pending,
-            onClick: () => void run(item.action),
-          },
-          index === 0
-            ? [icon(item.icon, { size: 14 }), el('span', { text: item.label })]
-            : [icon(item.icon, { size: 16 })],
+    focusKeeper.redraw(() =>
+      actions.replaceChildren(
+        ...timerActions(state).map((item, index) =>
+          el(
+            'button',
+            {
+              type: 'button',
+              // The main action has a word; the others are icons with a name for assistive technology.
+              class: index === 0 ? 'bw-btn bw-btn-primary pp-focus-primary' : 'bw-icon-btn',
+              title: item.label,
+              'aria-label': index === 0 ? null : item.label,
+              disabled: !loaded || pending,
+              onClick: () => void run(item.action),
+            },
+            index === 0
+              ? [icon(item.icon, { size: 14 }), el('span', { text: item.label })]
+              : [icon(item.icon, { size: 16 })],
+          ),
         ),
       ),
     );
