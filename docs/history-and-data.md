@@ -24,6 +24,8 @@ The **Keep history for** setting (Settings → History) decides how many days ar
 - Presets: 30, 90, 180, 365 (default), 730, 1825, and 3650 days. A stored value that is not a preset (for example set by an older build) gets its own "custom" entry.
 - **Shortening it asks first**, naming exactly how many recorded days will be deleted, and goes back to the previous value if you cancel. If no recorded day is older than the new limit, nothing is deleted and no confirmation is shown.
 - Pruning is done by the service worker (`src/background/maintenance.js`): at most once per local day, after tracking, and straight away when settings change. The day it last ran is stored under the key `maintenance`. A failure there is logged and never interrupts tracking.
+- **An automatic run deletes at most 14 days** (`MAX_AUTO_PRUNE_DAYS`; usage days and focus days are counted separately), oldest first, so a wrong system clock cannot erase years of history in one go. The rest is removed on later days. A capped run reports `capped: true`.
+- **Only a change to the retention setting itself lifts the cap.** The worker compares the old and new value of `settings.retentionDays`; any other settings change (for example the idle threshold) does not force a prune. A capped focus prune keeps the goal results of days whose focus record remains.
 - Today is never deleted: the shortest retention is 7 days.
 - Focus sessions older than the retention are deleted too. Earned badges and best streaks are kept. The number of days in the confirmation counts a day once, whether it has browsing time, focus sessions, or both.
 
@@ -101,7 +103,7 @@ These figures use deliberately long made-up domain names, so real use is probabl
 
 ## Known limitations
 
-- Pruning trusts the computer's clock. If the system date is set far into the future, days older than the retention (counted from that date) are deleted. A guard against this is a candidate for the hardening phase.
+- Pruning trusts the computer's clock. If the system date is set far into the future, days older than the retention (counted from that date) become eligible for deletion. Since Phase 12 an automatic run deletes at most 14 days, so a wrong clock does limited damage and the rest of the history survives while the clock is put right; changing the retention setting removes the cap, and asks first.
 - An export contains the domains you visited. Treat it as private.
 - The stored-history summary counts day records; it does not read any individual site.
 - Exporting a very long history builds the file in memory, which is fine for years of data but not designed for gigabytes.
