@@ -568,3 +568,51 @@ describe('focus page: loading and cleaning up', () => {
     expect(document.title).toBe('BrowseWise'); // not updated again
   });
 });
+
+describe('focus page: keyboard focus while the timer changes', () => {
+  const idle = () => data({ state: null });
+  const focusFirst = () => buttons()[0].focus();
+
+  it('keeps focus on the first button when Start becomes Pause', async () => {
+    const started = running();
+    const sendFocusCommand = vi.fn(async (action) => (action === 'sync' ? null : started));
+    const { page } = mount({ initial: idle(), sendFocusCommand });
+    await ready();
+    focusFirst();
+    click('Start focus');
+    await vi.waitFor(() => expect(labels()[0]).toBe('Pause'));
+    await vi.waitFor(() => expect(document.activeElement).toBe(buttons()[0]));
+    page.unmount();
+  });
+
+  it('keeps focus in the controls when Stop returns to Start focus', async () => {
+    const current = running();
+    const { page } = mount({
+      initial: data({ state: current }),
+      sendFocusCommand: vi.fn(async (action) => (action === 'sync' ? current : null)),
+    });
+    await ready();
+    await vi.waitFor(() => expect(labels()).toEqual(['Pause', 'Stop']));
+    buttons()[1].focus();
+    expect(labels()[1]).toBe('Stop');
+    click('Stop');
+    await vi.waitFor(() => expect(labels()).toEqual(['Start focus']));
+    await vi.waitFor(() => expect(document.activeElement).toBe(buttons()[0]));
+    page.unmount();
+  });
+
+  it('keeps focus in the controls when a command fails', async () => {
+    const { page } = mount({
+      initial: idle(),
+      sendFocusCommand: vi.fn(async (action) =>
+        action === 'sync' ? null : Promise.reject(new Error('Try again')),
+      ),
+    });
+    await ready();
+    focusFirst();
+    click('Start focus');
+    await vi.waitFor(() => expect(status() || container.textContent).toContain('Try again'));
+    await vi.waitFor(() => expect(document.activeElement).toBe(buttons()[0]));
+    page.unmount();
+  });
+});

@@ -63,7 +63,7 @@ afterEach(() => {
 describe('shell', () => {
   it('renders every page in the navigation as a link to its route', () => {
     createShell(container);
-    const links = [...container.querySelectorAll('nav a')];
+    const links = [...container.querySelectorAll('nav[aria-label="Main"] a')];
     expect(links.map((link) => link.getAttribute('href'))).toEqual(ROUTES.map((r) => `#${r.id}`));
     // The visible words come from the label; tooltips are decoration and hidden from assistive technology.
     expect(links.map((link) => link.querySelector('.dk-label').textContent)).toEqual(
@@ -76,11 +76,13 @@ describe('shell', () => {
 
   it('has no sidebar: the navigation is a labelled floating dock', () => {
     createShell(container);
-    const nav = container.querySelector('nav');
-    expect(nav.getAttribute('aria-label')).toBe('Main');
+    const nav = container.querySelector('nav[aria-label="Main"]');
+    expect(nav).not.toBeNull();
     expect(nav.classList.contains('dk')).toBe(true);
     expect(container.querySelector('.db-sidebar')).toBeNull();
-    expect(container.querySelectorAll('nav')).toHaveLength(1);
+    // Two labelled navigations: the dock (Main) and the two corner buttons (BrowseWise).
+    const labels = [...container.querySelectorAll('nav')].map((n) => n.getAttribute('aria-label'));
+    expect(labels).toEqual(['BrowseWise', 'Main']);
   });
 
   it('puts the navigation before the content, so keyboard users reach it first', () => {

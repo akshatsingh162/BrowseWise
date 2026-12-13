@@ -13,6 +13,7 @@ import { dayShort } from '../../shared/labels.js';
 import { SETTINGS_LIMITS } from '../../shared/storage/schema.js';
 import { celebrate as defaultCelebrate } from '../../ui/celebrate.js';
 import { el } from '../../ui/dom.js';
+import { createFocusKeeper } from '../../ui/focus-keeper.js';
 import { icon } from '../../ui/icons.js';
 import { badgeCard } from '../components/badge-card.js';
 import { createDataView } from '../components/data-view.js';
@@ -130,18 +131,22 @@ export function mountFocusPage(
     lengthSelect.disabled = !loaded || pending || state !== null;
   }
 
+  const focusKeeper = createFocusKeeper(controls);
+
   function renderControls() {
-    controls.replaceChildren(
-      ...timerActions(state).map((item) =>
-        el(
-          'button',
-          {
-            type: 'button',
-            class: `bw-btn ${item.primary ? 'bw-btn-primary' : 'bw-btn-secondary'}`,
-            disabled: pending || !loaded,
-            onClick: () => void run(item.action),
-          },
-          [icon(item.icon, { size: 15 }), el('span', { text: item.label })],
+    focusKeeper.redraw(() =>
+      controls.replaceChildren(
+        ...timerActions(state).map((item) =>
+          el(
+            'button',
+            {
+              type: 'button',
+              class: `bw-btn ${item.primary ? 'bw-btn-primary' : 'bw-btn-secondary'}`,
+              disabled: pending || !loaded,
+              onClick: () => void run(item.action),
+            },
+            [icon(item.icon, { size: 15 }), el('span', { text: item.label })],
+          ),
         ),
       ),
     );

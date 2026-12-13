@@ -26,9 +26,11 @@ BrowseWise measures how much active time you spend on each website and shows it 
 - A focus timer with breaks, on its own page and in the popup, that keeps running when the tab is closed
 - Optional streaks and badges for completed focus sessions and for staying within your own daily goal (never for using the browser more or less), which can be hidden completely
 
+- Hardening: a task queue that cannot be frozen by a stuck call, atomic tracking writes, a safety cap on automatic clean-up, daylight-saving and multi-window tests, and keyboard and contrast audits on the rendered pages
+
 ## Planned
 
-- Hardening and a full manual test pass, then release packaging for GitHub
+- A full manual test pass on real machines, then release packaging for GitHub
 
 ## Install
 
@@ -53,6 +55,7 @@ BrowseWise measures **active browsing time**: time the Chrome window is focused,
 - [Permissions](docs/permissions.md)
 - [Design system](docs/design-system.md) and [branding](docs/branding.md)
 - [Manual testing](docs/manual-testing.md)
+- [Hardening](docs/hardening.md) and the [release test matrix](docs/test-matrix.md)
 
 ## License
 

@@ -191,3 +191,27 @@ describe('popup focus widget', () => {
     widget.destroy();
   });
 });
+
+describe('popup focus widget: keyboard focus while the timer changes', () => {
+  it('keeps focus on the main button when Start becomes Pause', async () => {
+    const started = running();
+    const { widget } = mount({ sendFocusCommand: vi.fn(async () => started) });
+    await widget.start();
+    buttons()[0].focus();
+    buttons()[0].click();
+    await vi.waitFor(() => expect(names()[0]).toBe('Pause'));
+    await vi.waitFor(() => expect(document.activeElement).toBe(buttons()[0]));
+    widget.destroy();
+  });
+
+  it('keeps focus in the controls when Stop returns to Start focus', async () => {
+    const { widget } = mount({ state: running(), sendFocusCommand: vi.fn(async () => null) });
+    await widget.start();
+    buttons()[1].focus();
+    expect(names()[1]).toBe('Stop');
+    buttons()[1].click();
+    await vi.waitFor(() => expect(names()).toEqual(['Start focus']));
+    await vi.waitFor(() => expect(document.activeElement).toBe(buttons()[0]));
+    widget.destroy();
+  });
+});

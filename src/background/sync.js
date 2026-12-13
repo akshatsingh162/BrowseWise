@@ -1,6 +1,6 @@
 import { getSettings } from '../shared/storage/settings-repo.js';
 import { addUsage } from '../shared/storage/usage-repo.js';
-import { loadTrackerState, saveTrackerState } from './session-store.js';
+import { TRACKER_STATE_KEY, loadTrackerState } from './session-store.js';
 import { advance, createInitialState, resolveTrackedDomain } from './tracker.js';
 
 /**
@@ -58,8 +58,10 @@ async function readIdleState(settings) {
  *        idle state delivered by the event itself; skips the (racy) queryState call
  * @param {boolean} [request.resetCheckpoint]
  *        true at browser startup: do not credit anything for the time Chrome was closed
+ * @param {AbortSignal} [request.signal]
+ *        aborted when the queue has given up on this call; nothing is written after that
  */
-export async function syncTracking({ now, idleState, resetCheckpoint = false }) {
+export async function syncTracking({ now, idleState, resetCheckpoint = false, signal }) {
   const settings = await getSettings();
   const options = { countAudibleTabsAsActive: settings.countAudibleTabsAsActive };
 
@@ -71,11 +73,18 @@ export async function syncTracking({ now, idleState, resetCheckpoint = false }) 
 
   const { state, credit } = advance(previous, now, observed, options);
 
-  // Order matters. Saving the checkpoint FIRST means a crash between the two writes
-  // loses one interval (at most ~30 s) rather than counting it twice on the next
-  // flush. For a usage tracker, a rare small undercount beats a double count.
-  await saveTrackerState(state);
-  if (credit) await addUsage(credit.domain, credit.segments);
+  // The checkpoint and the usage it accounts for are written in ONE storage call, so they
+  // can never disagree: either both are saved or neither is. If the write fails, the old
+  // checkpoint stays, and the next sync credits the whole interval (still limited by the
+  // maximum credit for one gap). Nothing is lost and nothing is counted twice.
+  //
+  // If the queue gave up on this call while it waited for Chrome, `now` is stale: the tasks
+  // that ran since may have saved a newer checkpoint. Writing then would move it backwards
+  // and count time twice, so an abandoned call writes nothing.
+  const written = await addUsage(credit?.domain ?? '', credit?.segments ?? [], {
+    alsoWrite: { [TRACKER_STATE_KEY]: state },
+    shouldWrite: () => !signal?.aborted,
+  });
 
-  return { state, credit };
+  return { state, credit: written ? credit : null, abandoned: !written };
 }

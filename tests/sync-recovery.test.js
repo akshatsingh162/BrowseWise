@@ -49,20 +49,47 @@ describe('a task that fails before saving anything', () => {
   });
 });
 
-describe('a task that fails after the checkpoint was saved but before usage was written', () => {
-  it('loses that one interval, and never counts any time twice', async () => {
+describe('a task whose storage write fails', () => {
+  const savedCheckpoint = async () =>
+    (await chromeMock.storage.local.get('tracker:state'))['tracker:state']?.checkpointTs;
+
+  it('loses nothing: the checkpoint and the usage are written together, so neither is saved', async () => {
     await syncTracking({ now: at(10, 0, 0) });
     await syncTracking({ now: at(10, 0, 30) });
     expect(await recorded()).toBe(30_000);
 
-    // Within the next task the checkpoint is saved (set call 1), then the usage write
-    // (set call 2) fails.
-    failOnce('set', 2);
+    // The checkpoint and the usage go out in ONE storage call, so a failure leaves both as they were.
+    failOnce('set', 1);
     await expect(syncTracking({ now: at(10, 1, 0) })).rejects.toThrow('No SW');
-    expect(await recorded()).toBe(30_000); // the 10:00:30 to 10:01:00 interval is lost
+    expect(await recorded()).toBe(30_000);
+    expect(await savedCheckpoint()).toBe(at(10, 0, 30)); // not moved ahead
 
+    // The next sync credits the whole interval since the saved checkpoint.
     await syncTracking({ now: at(10, 1, 30) });
-    expect(await recorded()).toBe(60_000); // 30s + 30s, not 30s + 60s: nothing counted twice
+    expect(await recorded()).toBe(90_000); // exactly the 90 seconds that really passed
+  });
+
+  it('never counts any time twice, even after several failed writes in a row', async () => {
+    await syncTracking({ now: at(10, 0, 0) });
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      failOnce('set', 1);
+      await expect(syncTracking({ now: at(10, 0, attempt * 10) })).rejects.toThrow('No SW');
+    }
+    await syncTracking({ now: at(10, 1, 0) });
+    expect(await recorded()).toBe(60_000);
+  });
+
+  it('still discards a gap longer than the maximum credit, as it always did', async () => {
+    await syncTracking({ now: at(10, 0, 0) });
+    await syncTracking({ now: at(10, 0, 30) });
+    failOnce('set', 1);
+    await expect(syncTracking({ now: at(10, 1, 0) })).rejects.toThrow();
+
+    // Five minutes later: the old checkpoint is too far back, so that gap is dropped, not guessed.
+    await syncTracking({ now: at(10, 5, 30) });
+    expect(await recorded()).toBe(30_000);
+    await syncTracking({ now: at(10, 6, 0) });
+    expect(await recorded()).toBe(60_000);
   });
 });
 

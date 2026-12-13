@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mountAnalyticsPage } from '../src/dashboard/pages/analytics.js';
+import { hourlyDescription, mountAnalyticsPage } from '../src/dashboard/pages/analytics.js';
 import { toLocalDateKey } from '../src/shared/time.js';
 
 const MIN = 60_000;
@@ -429,5 +429,26 @@ describe('analytics page: opening a day from a link', () => {
     await vi.waitFor(() =>
       expect(deps.loadDailyAnalytics).toHaveBeenLastCalledWith('2026-11-02', NOW),
     );
+  });
+});
+
+describe('hourlyDescription', () => {
+  const HOUR = 3_600_000;
+
+  it('says an hour holds at most 60 minutes on an ordinary day', () => {
+    const hourly = new Array(24).fill(0);
+    hourly[9] = HOUR; // exactly a full hour is still ordinary
+    expect(hourlyDescription(hourly)).toBe(
+      'Active minutes in each hour of the day. An hour holds at most 60 minutes.',
+    );
+  });
+
+  it('does not make that claim on the day the clocks go back, when one hour happened twice', () => {
+    const hourly = new Array(24).fill(0);
+    hourly[1] = 2 * HOUR;
+    const text = hourlyDescription(hourly);
+    expect(text).not.toContain('at most 60 minutes');
+    expect(text).toContain('clocks changed');
+    expect(text).toContain('happened twice');
   });
 });

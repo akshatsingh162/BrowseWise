@@ -128,6 +128,39 @@ export function mountGoalsPage(
 
   const refresh = () => view.refresh({ silent: true });
 
+  /* ---------- keeping keyboard focus after a removal ---------- */
+
+  const removeButtons = () => [
+    ...results.querySelectorAll('.db-limit-actions button[aria-label^="Remove"]'),
+  ];
+
+  /** Where the keyboard was among the Remove buttons, or -1 if it was somewhere else. */
+  const removeButtonIndex = () => removeButtons().indexOf(document.activeElement);
+
+  /**
+   * Removing a goal or limit redraws the list, and the button that had focus goes with its row
+   * (a disabled button also loses focus). Left alone, focus drops to the top of the page, which
+   * sends a keyboard or screen-reader user back to the start after every removal. This puts it on
+   * the Remove button now in the same place, else the last one, else the list's heading.
+   * @param {number} index from `removeButtonIndex()` taken before the removal; -1 does nothing
+   */
+  function restoreFocusAfterRemoval(index) {
+    if (index < 0) return;
+    const active = document.activeElement;
+    // A disabled or removed element can still be reported as the active one, so check for those too.
+    const lost = !active || active === document.body || active.disabled || !active.isConnected;
+    if (!lost) return; // focus is already somewhere sensible
+    const buttons = removeButtons();
+    const next = buttons[Math.min(index, buttons.length - 1)];
+    if (next) {
+      next.focus();
+      return;
+    }
+    const heading = results.querySelector('.db-panel-title');
+    heading?.setAttribute('tabindex', '-1');
+    heading?.focus();
+  }
+
   async function attempt(action, failureText) {
     try {
       await action();
@@ -295,16 +328,19 @@ export function mountGoalsPage(
   }
 
   async function removeGoal() {
+    const focusIndex = removeButtonIndex();
     if (await attempt(() => setDailyGoal(null, { now: now() }), 'Could not remove the goal.')) {
       goalHours.input.value = '';
       goalMinutes.input.value = '';
       goalDirty = false;
       announce('Daily goal removed.');
-      void refresh();
+      await refresh();
+      restoreFocusAfterRemoval(focusIndex);
     }
   }
 
   async function removeSite(entry) {
+    const focusIndex = removeButtonIndex();
     if (
       await attempt(
         () => setSiteLimit(entry.domain, null, { now: now() }),
@@ -313,7 +349,8 @@ export function mountGoalsPage(
     ) {
       announce(`Limit removed for ${entry.domain}.`);
       updateLimitButton();
-      void refresh();
+      await refresh();
+      restoreFocusAfterRemoval(focusIndex);
     }
   }
 
@@ -405,7 +442,10 @@ export function mountGoalsPage(
       goalMinutes.input.value = '';
       goalDirty = false;
       announce('All goals and limits removed.');
-      void refresh();
+      await refresh();
+      // The button that opened the dialog is now disabled (nothing left to remove), so focus
+      // would be lost. The list's heading is the nearest stable place.
+      restoreFocusAfterRemoval(0);
     }
   });
 

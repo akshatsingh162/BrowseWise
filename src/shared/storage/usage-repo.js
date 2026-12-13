@@ -78,26 +78,35 @@ async function readUsageDateKeys() {
  * @param {string} domain
  * @param {{dateKey: string, hour: number, ms: number}[]} segments
  */
-export function addUsage(domain, segments) {
-  if (typeof domain !== 'string' || domain === '') return Promise.resolve();
-  const valid = segments.filter(isValidSegment);
-  if (valid.length === 0) return Promise.resolve();
+export function addUsage(domain, segments, { alsoWrite = {}, shouldWrite = () => true } = {}) {
+  const valid = typeof domain === 'string' && domain !== '' ? segments.filter(isValidSegment) : [];
 
   return withStorageLock(async () => {
-    const dateKeys = [...new Set(valid.map((segment) => segment.dateKey))];
-    const stored = await chrome.storage.local.get(dateKeys.map(usageKey));
-    const days = new Map(dateKeys.map((key) => [key, normalizeDay(stored[usageKey(key)], key)]));
+    // Checked inside the lock, immediately before writing: a task that was given up on
+    // (see background/task-queue.js) must not write anything late.
+    if (!shouldWrite()) return false;
 
-    for (const { dateKey, hour, ms } of valid) {
-      const day = days.get(dateKey);
-      const rounded = Math.round(ms);
-      day.hourlyMs[hour] += rounded;
-      setOwn(day.domainMs, domain, getOwn(day.domainMs, domain) + rounded);
+    const updates = { ...alsoWrite };
+
+    if (valid.length > 0) {
+      const dateKeys = [...new Set(valid.map((segment) => segment.dateKey))];
+      const stored = await chrome.storage.local.get(dateKeys.map(usageKey));
+      const days = new Map(dateKeys.map((key) => [key, normalizeDay(stored[usageKey(key)], key)]));
+
+      for (const { dateKey, hour, ms } of valid) {
+        const day = days.get(dateKey);
+        const rounded = Math.round(ms);
+        day.hourlyMs[hour] += rounded;
+        setOwn(day.domainMs, domain, getOwn(day.domainMs, domain) + rounded);
+      }
+      for (const [dateKey, day] of days) updates[usageKey(dateKey)] = day;
+
+      // The read above took time; check again so the write is skipped if we were given up on.
+      if (!shouldWrite()) return false;
     }
 
-    const updates = {};
-    for (const [dateKey, day] of days) updates[usageKey(dateKey)] = day;
-    await chrome.storage.local.set(updates);
+    if (Object.keys(updates).length > 0) await chrome.storage.local.set(updates);
+    return true;
   });
 }
 
@@ -123,10 +132,14 @@ export function listUsageDateKeys() {
  * Deletes usage for days strictly before `cutoffDateKey` (retention policy).
  * @returns {Promise<number>} number of days removed
  */
-export function pruneUsageBefore(cutoffDateKey) {
+export function pruneUsageBefore(cutoffDateKey, { limit = Infinity } = {}) {
   return withStorageLock(async () => {
     const keys = await readUsageDateKeys();
-    const expired = keys.filter((key) => key < cutoffDateKey);
+    // Oldest first, and no more than `limit`: see MAX_AUTO_PRUNE_DAYS in maintenance.js.
+    const expired = keys
+      .filter((key) => key < cutoffDateKey)
+      .sort()
+      .slice(0, limit);
     if (expired.length > 0) await chrome.storage.local.remove(expired.map(usageKey));
     return expired.length;
   });

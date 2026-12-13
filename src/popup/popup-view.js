@@ -30,7 +30,7 @@ function renderHeader({ onOpenDashboard }) {
         width: 20,
         height: 20,
       }),
-      el('span', { class: 'pp-brand-name', text: 'BrowseWise' }),
+      el('h1', { class: 'pp-brand-name', text: 'BrowseWise' }),
     ]),
     el(
       'button',
@@ -123,7 +123,9 @@ function renderSkeleton() {
     ]),
   );
 
-  return el('div', { class: 'pp-body', role: 'status', 'aria-label': 'Loading today’s usage' }, [
+  return el('main', { class: 'pp-body', 'aria-busy': 'true', 'aria-label': 'Today’s browsing' }, [
+    // Announced to screen readers; the skeleton itself is decoration.
+    el('span', { class: 'bw-sr-only', role: 'status', text: 'Loading today’s usage' }),
     el('div', { class: 'bw-card pp-hero' }, [
       el('div', { class: 'bw-skeleton', style: 'width: 60px; height: 12px' }),
       el('div', { class: 'bw-skeleton', style: 'width: 140px; height: 34px; margin-top: 12px' }),
@@ -134,7 +136,7 @@ function renderSkeleton() {
 }
 
 function renderEmpty() {
-  return el('div', { class: 'pp-body' }, [
+  return el('main', { class: 'pp-body', 'aria-label': 'Today’s browsing' }, [
     el('div', { class: 'bw-card bw-state' }, [
       el('div', { class: 'bw-state-icon' }, [icon('hourglass', { size: 20 })]),
       el('h2', { class: 'bw-state-title', text: 'No browsing time yet today' }),
@@ -147,7 +149,7 @@ function renderEmpty() {
 }
 
 function renderError(message, { onRetry }) {
-  return el('div', { class: 'pp-body' }, [
+  return el('main', { class: 'pp-body', 'aria-label': 'Today’s browsing' }, [
     el('div', { class: 'bw-card bw-state', role: 'alert' }, [
       el('div', { class: 'bw-state-icon bw-state-icon-danger' }, [
         icon('triangle-alert', { size: 20 }),
@@ -177,7 +179,7 @@ export function renderPopup(root, state, handlers) {
   } else if (state.overview.totalMs <= 0) {
     body = renderEmpty();
   } else {
-    body = el('div', { class: 'pp-body' }, [
+    body = el('main', { class: 'pp-body', 'aria-label': 'Today’s browsing' }, [
       renderHero(state.overview),
       renderTopSites(state.overview),
     ]);
@@ -189,4 +191,21 @@ export function renderPopup(root, state, handlers) {
     body,
     renderFooter(handlers),
   );
+  markScrollable(body);
+}
+
+/**
+ * The list can scroll when the content is taller than the popup. A scrolling area that the
+ * keyboard cannot reach would leave keyboard users unable to read the rest of the list, so
+ * it takes a Tab stop (and has a name) exactly when it scrolls, and not otherwise.
+ *
+ * Measured after the browser has laid the content out.
+ */
+function markScrollable(body) {
+  const check = () => {
+    if (!body.isConnected) return;
+    if (body.scrollHeight > body.clientHeight + 1) body.setAttribute('tabindex', '0');
+    else body.removeAttribute('tabindex');
+  };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(check);
 }

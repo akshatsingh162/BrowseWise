@@ -329,7 +329,7 @@
 .bw-btn-danger {
   background: rgba(248, 113, 113, 0.14);
   border-color: rgba(248, 113, 113, 0.4);
-  color: var(--bw-danger);
+  color: var(--bw-danger-text);
 }
 
 .bw-btn-danger:hover {

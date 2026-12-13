@@ -51,6 +51,9 @@
 
   /* Semantic */
   --bw-danger: #f87171;
+  /* Text on a danger button. The red tint behind it lightens the button, so plain --bw-danger fell
+     to 3.7:1 on hover (measured on rendered pixels); this lighter red keeps it above 4.5:1. */
+  --bw-danger-text: #fca5a5;
   --bw-warning: #f5a524;
 
   /* Decorative light (RGB triplets so they can take an alpha) */

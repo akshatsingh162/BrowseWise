@@ -56,6 +56,15 @@ Gradients and grain mean text no longer sits on one flat colour, so contrast was
 
 Result: **345 visible text runs across the popup and all six dashboard pages, none failing; the tightest margin was 5.39:1.** The first measurement failed (page descriptions at about 3.1:1 to 3.7:1, over the brightest part of the glow), which led to softer grid dots and lighter secondary text. Not measured: hover and focus states, chart labels drawn on a canvas, and system-drawn dropdown lists.
 
+### Contrast measured again in Phase 12
+
+The same method was repeated after the CSS changes, and extended to hover and focus states:
+
+- **Page text and dock icons:** 18 page states at several scroll positions plus the popup idle and running, 869 runs, none failing. Tightest page text 5.52:1; lowest dock icon 8.16:1.
+- **Hover and focus:** one element per unique interactive class on 10 pages and states, in both states, 164 runs. It found the danger button at 3.74:1 on hover; its text now uses `--bw-danger-text` and measures 5.45:1 at worst.
+- **axe-core:** 0 violations on 37 targets, including 24 scroll positions.
+- Still not measured: chart labels drawn on a canvas, system-drawn dropdown lists, and Windows high contrast.
+
 ## Navigation
 
 There is no sidebar. The page uses the whole window, and navigation is a **floating dock**: a row of round glass buttons at the bottom centre. Nothing is drawn behind the row, so only the buttons are visible.
@@ -80,6 +89,18 @@ Dock and corner buttons were measured in headless Chromium over real page conten
 | Icons against what is behind | 3:1    | 7.45:1                                       |
 | The current page's name      | 4.5:1  | 15.95:1                                      |
 
+### Fade floor
+
+Headers and cards fade as they scroll, and one can rest part-way through a fade. Their text must still be readable, so the fades have a floor: `bw-rise` starts at opacity 0.72 and `bw-header-exit` ends at 0.72, which keeps the muted text above 4.5:1 (a header fading to 0.25 failed). `styles.test.js` guards both values.
+
+### Hidden state and the skip-link finding
+
+When the dock hides on scroll it fades and drops 28 px **inside the window**, and its buttons get `pointer-events: none`. The first version moved it entirely off the window (`translateY(calc(100% + 40px))`), and axe-core then treated its links as broken skip links. A hidden dock is not shown to the contrast checks; Tab or scrolling up brings it back.
+
+### Focus and scrolling
+
+The dock floats over the bottom of the window, so `html` has `scroll-padding-top: 88px` and `scroll-padding-bottom: 120px`. Without them, the browser scrolled a focused field only to the window edge, directly under a dock button. A test guards the values against the dock's size.
+
 ### A bug this design hit
 
 The dock's first version let page text show through the buttons sharp instead of blurred. The cause was the entrance animation: a finished animation that keeps holding a value (`fill-mode: both`) stopped the wrapper from letting its buttons blur the page behind it. The animation now uses `backwards`, and a test guards that. The buttons' backing was also made more opaque (72%), so they stay readable even where blur is unavailable.
@@ -99,4 +120,5 @@ Dialogs use a solid surface with a blurred backdrop. An early version used the g
 
 - Scroll depth and reveal need Chrome 115+. Older versions show a still background.
 - Browsers or machines with forced colours or reduced motion see the plain version by design.
+- Windows high contrast has not been checked.
 - The font could not be matched with certainty to the reference image.

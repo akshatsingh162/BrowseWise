@@ -132,3 +132,68 @@ describe('retention and deletion', () => {
     expect((await chromeMock.storage.local.get('settings')).settings).toEqual({ keep: 'me' });
   });
 });
+
+describe('addUsage: writing together with other items, and being told to skip', () => {
+  const seg = (ms = 60_000) => [{ dateKey: '2026-11-07', hour: 9, ms }];
+  let chromeMock;
+  beforeEach(() => {
+    chromeMock = createChromeMock();
+    vi.stubGlobal('chrome', chromeMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('writes extra items in the same storage call as the usage', async () => {
+    const set = vi.spyOn(chromeMock.storage.local, 'set');
+    const written = await addUsage('a.com', seg(), { alsoWrite: { 'tracker:state': { x: 1 } } });
+    expect(written).toBe(true);
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(Object.keys(set.mock.calls[0][0]).sort()).toEqual(['tracker:state', 'usage:2026-11-07']);
+  });
+
+  it('still writes the extra items when there is no usage to add', async () => {
+    await addUsage('a.com', [], { alsoWrite: { marker: 1 } });
+    await addUsage('', seg(), { alsoWrite: { other: 2 } });
+    await addUsage('a.com', [{ dateKey: 'bad', hour: 99, ms: -5 }], { alsoWrite: { third: 3 } });
+    const data = await chromeMock.storage.local.get(null);
+    expect(data).toEqual({ marker: 1, other: 2, third: 3 });
+  });
+
+  it('writes nothing, and says so, when told to skip before it starts', async () => {
+    const set = vi.spyOn(chromeMock.storage.local, 'set');
+    expect(await addUsage('a.com', seg(), { alsoWrite: { m: 1 }, shouldWrite: () => false })).toBe(
+      false,
+    );
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing when told to skip while it was reading', async () => {
+    let skip = false;
+    const get = chromeMock.storage.local.get;
+    chromeMock.storage.local.get = vi.fn(async (...args) => {
+      const result = await get(...args);
+      skip = true; // the queue gives up on the task while it waits for storage
+      return result;
+    });
+    const set = vi.spyOn(chromeMock.storage.local, 'set');
+    expect(await addUsage('a.com', seg(), { alsoWrite: { m: 1 }, shouldWrite: () => !skip })).toBe(
+      false,
+    );
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing at all when the storage call fails, so nothing is half-saved', async () => {
+    chromeMock.storage.local.set = vi.fn(async () => {
+      throw new Error('No SW');
+    });
+    await expect(addUsage('a.com', seg(), { alsoWrite: { m: 1 } })).rejects.toThrow('No SW');
+    expect(await chromeMock.storage.local.get(null)).toEqual({});
+  });
+
+  it('keeps adding to what is already stored', async () => {
+    await addUsage('a.com', seg(60_000), { alsoWrite: { m: 1 } });
+    await addUsage('a.com', seg(30_000), { alsoWrite: { m: 2 } });
+    const data = await chromeMock.storage.local.get(null);
+    expect(data['usage:2026-11-07'].domainMs['a.com']).toBe(90_000);
+    expect(data.m).toBe(2);
+  });
+});

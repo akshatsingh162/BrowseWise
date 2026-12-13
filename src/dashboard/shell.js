@@ -51,7 +51,14 @@ export function createShell(root, { autoHide = true } = {}) {
 
   const main = el('main', { class: 'db-main', id: 'main-content', tabindex: '-1' });
 
-  root.replaceChildren(el('div', { class: 'db-shell' }, [brand, privacy, dock.element, main]));
+  root.replaceChildren(
+    el('div', { class: 'db-shell' }, [
+      // Landmarks: the corner buttons form a navigation of their own, the dock is the main one.
+      el('nav', { class: 'dk-corners', 'aria-label': 'BrowseWise' }, [brand, privacy]),
+      dock.element,
+      main,
+    ]),
+  );
 
   return {
     main,

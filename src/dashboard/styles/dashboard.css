@@ -2,6 +2,17 @@
 
 /* ---------- Shell ---------- */
 
+/*
+ * The dock floats over the bottom of the window. When the keyboard moves focus to a field near
+ * the bottom edge, the browser scrolls it only as far as the window edge, which is exactly where
+ * the dock sits. This keeps a focused control clear of the dock and of the corner buttons
+ * (WCAG 2.2, "Focus Not Obscured").
+ */
+html {
+  scroll-padding-top: 88px;
+  scroll-padding-bottom: 120px;
+}
+
 /* There is no sidebar: the page uses the whole window. The navigation is a floating dock. */
 .db-shell {
   min-height: 100vh;
@@ -43,10 +54,19 @@
     opacity 300ms var(--bw-ease);
 }
 
-/* Hidden while scrolling down. It stays in the tab order, and focusing it brings it back. */
+/*
+ * Hidden while scrolling down: it fades and drops a little, but stays inside the window.
+ * It stays in the tab order, and focusing it brings it back. Throwing it fully off-screen made
+ * accessibility checkers treat its #links as broken "skip links", and keeping it in the window
+ * costs nothing because it is invisible. The invisible buttons must not catch clicks.
+ */
 .dk[data-hidden='true'] {
   opacity: 0;
-  transform: translateY(calc(100% + 40px));
+  transform: translateY(28px);
+}
+
+.dk[data-hidden='true'] .dk-item {
+  pointer-events: none;
 }
 
 .dk-item {
